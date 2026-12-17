@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#F6F6F3" />
+  <rect x="24" y="24" width="464" height="464" fill="#FFFFFF" stroke="#E2E2DC" stroke-width="6" />
+
+  <!-- Technical viewfinder corner brackets -->
+  <g stroke="#141413" stroke-width="14" stroke-linecap="square" fill="none">
+    <path d="M 88 152 L 88 88 L 152 88" />
+    <path d="M 360 88 L 424 88 L 424 152" />
+    <path d="M 88 360 L 88 424 L 152 424" />
+    <path d="M 360 424 L 424 424 L 424 360" />
+  </g>
+
+  <!-- Subtle horizontal baseline -->
+  <line x1="112" y1="256" x2="400" y2="256" stroke="#E2E2DC" stroke-width="6" />
+
+  <!-- Optical vibration waveform -->
+  <path
+    d="M 112 256 C 148 256, 160 156, 196 156 C 232 156, 240 356, 276 356 C 312 356, 324 176, 356 176 C 378 176, 386 256, 400 256"
+    fill="none"
+    stroke="#141413"
+    stroke-width="18"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- International Orange dominant frequency peak dot -->
+  <circle cx="196" cy="156" r="24" fill="#E84C22" />
+</svg>
