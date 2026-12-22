@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">VibraVision</string>
+    <string name="title_activity_main">VibraVision</string>
+    <string name="package_name">com.resuphi.vibravision</string>
+    <string name="custom_url_scheme">com.resuphi.vibravision</string>
+</resources>

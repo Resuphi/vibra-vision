@@ -9,6 +9,11 @@ import {
   type ScanResultPayload,
 } from './components/ResultView';
 import type { AnalysisResult, FrameSequence } from './dsp/types';
+import { hapticSuccess, hapticWarning } from './utils/haptics';
+import {
+  initNativeChrome,
+  registerHardwareBackHandler,
+} from './utils/native';
 import type {
   DspWorkerRequest,
   DspWorkerResponse,
@@ -63,10 +68,26 @@ export function App() {
   const reqSeqRef = useRef(0);
   const foregroundJobRef = useRef<PendingForegroundJob | null>(null);
   const radarJobRef = useRef<PendingRadarJob | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   const nextRequestId = useCallback((prefix: string) => {
     reqSeqRef.current += 1;
     return `${prefix}-${reqSeqRef.current}`;
+  }, []);
+
+  // Configure native Android/iOS status bar and hardware back button
+  useEffect(() => {
+    void initNativeChrome();
+    return registerHardwareBackHandler(() => {
+      if (viewRef.current === 'result') {
+        setView('scanner');
+        setIsComparing(false);
+        setWorkerProgress(null);
+        return true;
+      }
+      return false;
+    });
   }, []);
 
   // Initialize and cleanly manage the Web Worker lifecycle via useRef
@@ -80,7 +101,6 @@ export function App() {
     worker.onmessage = (event: MessageEvent<DspWorkerResponse>) => {
       const msg = event.data;
 
-      // Handle Continuous Loop radar detection responses separately
       if (radarJobRef.current && msg.id === radarJobRef.current.id) {
         if (msg.type === 'PROGRESS') return;
         const pendingRadar = radarJobRef.current;
@@ -93,7 +113,6 @@ export function App() {
         return;
       }
 
-      // Ignore stale responses from superseded foreground jobs
       const activeJob = foregroundJobRef.current;
       if (!activeJob || msg.id !== activeJob.id) {
         return;
@@ -109,7 +128,10 @@ export function App() {
         setIsProcessing(false);
         setIsComparing(false);
         setWorkerProgress(null);
-        setErrorMessage(msg.error || 'DSP işleme sırasında beklenmeyen bir hata oluştu.');
+        hapticWarning();
+        setErrorMessage(
+          msg.error || 'DSP işleme sırasında beklenmeyen bir hata oluştu.'
+        );
         return;
       }
 
@@ -117,6 +139,7 @@ export function App() {
         foregroundJobRef.current = null;
         setIsProcessing(false);
         setWorkerProgress(null);
+        hapticSuccess();
 
         const originalSequence =
           activeJob.originalSequence ?? msg.magnifiedSequence;
@@ -132,6 +155,7 @@ export function App() {
           totalProcessingTimeMs: msg.totalProcessingTimeMs,
         });
         setView('result');
+        window.scrollTo({ top: 0 });
         return;
       }
 
@@ -139,6 +163,7 @@ export function App() {
         foregroundJobRef.current = null;
         setIsProcessing(false);
         setWorkerProgress(null);
+        hapticSuccess();
 
         setResultData({
           sourceLabel: `Sentetik ${msg.targetFreq.toFixed(1)} Hz`,
@@ -155,6 +180,7 @@ export function App() {
           },
         });
         setView('result');
+        window.scrollTo({ top: 0 });
         return;
       }
 
@@ -162,6 +188,7 @@ export function App() {
         foregroundJobRef.current = null;
         setIsComparing(false);
         setWorkerProgress(null);
+        hapticSuccess();
         setResultData((prev) =>
           prev
             ? {
@@ -182,6 +209,7 @@ export function App() {
       setIsProcessing(false);
       setIsComparing(false);
       setWorkerProgress(null);
+      hapticWarning();
       setErrorMessage(err.message || 'DSP Worker beklenmedik şekilde sonlandı.');
     };
 
@@ -221,7 +249,6 @@ export function App() {
       setIsProcessing(true);
       setWorkerProgress({ stage: 'Hizalanıyor', percent: 4 });
 
-      // Clone buffers for zero-copy transfer so originalSequence stays intact for ResultView playback
       const { cloned, transfer } = cloneSequenceForTransfer(sequence);
       const req: DspWorkerRequest = {
         id,
@@ -342,6 +369,7 @@ export function App() {
     setView('scanner');
     setIsComparing(false);
     setWorkerProgress(null);
+    window.scrollTo({ top: 0 });
   }, []);
 
   return (

@@ -3,6 +3,7 @@ import {
   Camera,
   CameraOff,
   Film,
+  Gauge,
   RefreshCw,
   Repeat,
   SlidersHorizontal,
@@ -21,6 +22,7 @@ import {
   captureLiveFrames,
   extractVideoFileFrames,
 } from '../utils/capture';
+import { hapticShutter, hapticTick, hapticWarning } from '../utils/haptics';
 
 export interface ScanSettings {
   method: MagnifyMethod;
@@ -50,6 +52,19 @@ type CameraStatus = 'initializing' | 'ready' | 'denied' | 'unavailable';
 
 const SYNTHETIC_PRESETS = [5.0, 7.0, 12.5, 18.0] as const;
 const ALPHA_OPTIONS: readonly (10 | 20 | 30)[] = [10, 20, 30];
+
+const REFERENCE_BANDS = [
+  { label: 'Çamaşır / Kurutma', range: '8 – 18 Hz' },
+  { label: 'Motor / Pompa', range: '12 – 25 Hz' },
+  { label: 'Fan / Klima', range: '15 – 28 Hz' },
+] as const;
+
+function resolvePipelineStep(stage: string): number {
+  const s = stage.toLowerCase();
+  if (s.includes('büyüt')) return 3;
+  if (s.includes('enerji') || s.includes('fft')) return 2;
+  return 1;
+}
 
 export function LiveScannerView({
   settings,
@@ -304,14 +319,20 @@ export function LiveScannerView({
           if (analysis) {
             setRadarResult(analysis);
             setRadarCycleCount((c) => c + 1);
+            if (analysis.hasVibration) {
+              hapticTick();
+            }
           }
         } catch (err: unknown) {
           if (err instanceof Error && err.name === 'AbortError') {
             break;
           }
           if (loopActiveRef.current) {
+            hapticWarning();
             setLocalError(
-              err instanceof Error ? err.message : 'Sürekli tarama sırasında hata oluştu.'
+              err instanceof Error
+                ? err.message
+                : 'Sürekli tarama sırasında hata oluştu.'
             );
             setContinuousLoop(false);
             break;
@@ -338,6 +359,7 @@ export function LiveScannerView({
   const handleSingleScan = async () => {
     setLocalError(null);
     onClearError();
+    hapticShutter();
 
     // If currently recording a single scan, allow tapping to cancel
     if (isRecording && !continuousLoop) {
@@ -356,6 +378,7 @@ export function LiveScannerView({
 
     const videoEl = videoRef.current;
     if (!videoEl || cameraStatus !== 'ready') {
+      hapticWarning();
       setLocalError('Kamera henüz hazır değil.');
       return;
     }
@@ -384,6 +407,7 @@ export function LiveScannerView({
       if (err instanceof Error && err.name === 'AbortError') {
         return;
       }
+      hapticWarning();
       setLocalError(
         err instanceof Error ? err.message : 'Kare yakalama başarısız oldu.'
       );
@@ -398,6 +422,7 @@ export function LiveScannerView({
     setLocalError(null);
     onClearError();
     if (isProcessing || (isRecording && !continuousLoop)) return;
+    hapticTick();
     if (continuousLoop) {
       loopActiveRef.current = false;
       abortActiveCapture();
@@ -411,10 +436,10 @@ export function LiveScannerView({
 
   const handleVideoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    // Reset input so re-selecting the same file works
     e.target.value = '';
     if (!file) return;
 
+    hapticTick();
     setLocalError(null);
     onClearError();
     setExtractingVideo(true);
@@ -440,6 +465,7 @@ export function LiveScannerView({
     } catch (err: unknown) {
       setExtractingVideo(false);
       if (err instanceof Error && err.name === 'AbortError') return;
+      hapticWarning();
       setLocalError(
         err instanceof Error
           ? err.message
@@ -455,24 +481,39 @@ export function LiveScannerView({
   const nyquistHz = liveFps / 2;
   const activeError = localError || errorMessage;
   const controlsDisabled = isProcessing || extractingVideo;
+  const activePipelineStep = workerProgress
+    ? resolvePipelineStep(workerProgress.stage)
+    : 0;
+
+  // Precision SVG circular shutter progress ring metrics
+  const ringRadius = 46;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset =
+    isRecording && !continuousLoop
+      ? ringCircumference * (1 - captureProgress)
+      : ringCircumference;
 
   return (
-    <div className="flex flex-1 flex-col bg-canvas text-ink">
+    <div className="panel-enter flex flex-1 flex-col bg-canvas text-ink">
       {/* Top Technical Instrument Header */}
-      <header className="flex items-center justify-between gap-2 border-b border-hairline bg-surface px-4 py-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className="inline-block h-2 w-2 shrink-0 bg-accent"
-            aria-hidden="true"
-          />
-          <h1 className="truncate font-mono text-[11px] font-semibold tracking-[0.1em] text-ink uppercase">
-            VIBRA // OPTİK TİTREŞİM ÖLÇER
-          </h1>
-        </div>
+      <header className="safe-top border-b border-hairline bg-surface">
+        <div className="flex items-center justify-between gap-2 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={`inline-block h-2 w-2 shrink-0 bg-accent ${
+                isRecording || isProcessing || continuousLoop ? 'led-active' : ''
+              }`}
+              aria-hidden="true"
+            />
+            <h1 className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-ink">
+              VIBRA // OPTİK TİTREŞİM ÖLÇER
+            </h1>
+          </div>
 
-        <span className="shrink-0 border border-hairline bg-canvas px-2 py-0.5 font-mono text-[9px] font-medium tracking-[0.06em] text-muted uppercase">
-          ÇEVRİMDIŞI · CİHAZ İÇİ
-        </span>
+          <span className="shrink-0 border border-hairline bg-canvas px-2 py-0.5 font-mono text-[9px] font-medium uppercase tracking-[0.06em] text-muted">
+            ÇEVRİMDIŞI · CİHAZ İÇİ
+          </span>
+        </div>
       </header>
 
       {/* Minimal Segmented Tab Bar */}
@@ -483,12 +524,13 @@ export function LiveScannerView({
         <button
           type="button"
           onClick={() => {
+            if (activeTab !== 'camera') hapticTick();
             setLocalError(null);
             onClearError();
             setActiveTab('camera');
           }}
           disabled={controlsDisabled}
-          className={`relative flex items-center justify-center gap-2 border-r border-hairline px-3 py-2.5 text-xs font-medium transition-colors ${
+          className={`tactile-key relative flex items-center justify-center gap-2 border-r border-hairline px-3 py-2.5 text-xs font-medium ${
             activeTab === 'camera'
               ? 'bg-surface text-ink'
               : 'bg-canvas text-muted hover:text-ink'
@@ -504,12 +546,13 @@ export function LiveScannerView({
         <button
           type="button"
           onClick={() => {
+            if (activeTab !== 'gallery') hapticTick();
             setLocalError(null);
             onClearError();
             setActiveTab('gallery');
           }}
           disabled={controlsDisabled}
-          className={`relative flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium transition-colors ${
+          className={`tactile-key relative flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium ${
             activeTab === 'gallery'
               ? 'bg-surface text-ink'
               : 'bg-canvas text-muted hover:text-ink'
@@ -523,22 +566,47 @@ export function LiveScannerView({
         </button>
       </nav>
 
-      {/* Active Worker Progress Strip */}
+      {/* Active Worker 3-Stage Pipeline Strip */}
       {isProcessing && workerProgress && (
-        <div className="border-b border-hairline bg-surface px-4 py-2.5">
-          <div className="mb-1.5 flex items-center justify-between text-[11px]">
-            <span className="font-mono font-medium uppercase tracking-[0.05em] text-ink">
-              {workerProgress.stage}
-            </span>
-            <span className="tabular-mono font-semibold text-accent">
+        <div className="border-b border-hairline bg-surface px-4 py-3">
+          <div className="mb-2 flex items-center justify-between text-[11px]">
+            <div className="flex items-center gap-1.5">
+              <span className="led-active inline-block h-1.5 w-1.5 bg-accent" />
+              <span className="font-mono font-semibold uppercase tracking-[0.05em] text-ink">
+                {workerProgress.stage}
+              </span>
+            </div>
+            <span className="tabular-mono font-bold text-accent">
               %{workerProgress.percent}
             </span>
           </div>
+
           <div className="h-[3px] w-full bg-hairline">
             <div
               className="h-full bg-accent transition-[width] duration-150"
               style={{ width: `${workerProgress.percent}%` }}
             />
+          </div>
+
+          <div className="mt-2 grid grid-cols-3 gap-1 font-mono text-[9px] uppercase tracking-[0.04em]">
+            {[
+              { step: 1, label: '01 Hizala' },
+              { step: 2, label: '02 Enerji & FFT' },
+              { step: 3, label: '03 Büyüt' },
+            ].map((item) => (
+              <span
+                key={item.step}
+                className={
+                  activePipelineStep === item.step
+                    ? 'font-semibold text-accent'
+                    : activePipelineStep > item.step
+                      ? 'text-ink'
+                      : 'text-muted/60'
+                }
+              >
+                {item.label}
+              </span>
+            ))}
           </div>
         </div>
       )}
@@ -553,6 +621,7 @@ export function LiveScannerView({
           <button
             type="button"
             onClick={() => {
+              hapticTick();
               setLocalError(null);
               onClearError();
             }}
@@ -568,10 +637,10 @@ export function LiveScannerView({
         <div className="flex flex-1 flex-col">
           {/* Optical Viewfinder Area */}
           <div className="border-b border-hairline bg-surface p-3">
-            <div className="relative overflow-hidden border border-hairline bg-[#1A1A18]">
+            <div className="relative overflow-hidden border border-hairline-strong bg-[#141413]">
               {/* Top recording progress line */}
               {(isRecording || radarAnalyzing) && (
-                <div className="absolute inset-x-0 top-0 z-30 h-[2.5px] bg-[#141413]/40">
+                <div className="absolute inset-x-0 top-0 z-30 h-[2.5px] bg-[#141413]/50">
                   <div
                     className="h-full bg-accent transition-[width] duration-75"
                     style={{
@@ -585,7 +654,7 @@ export function LiveScannerView({
 
               {cameraStatus === 'denied' || cameraStatus === 'unavailable' ? (
                 <div className="flex aspect-[4/3] flex-col items-center justify-center bg-canvas px-6 py-8 text-center">
-                  <div className="mb-3 flex h-10 w-10 items-center justify-center border border-hairline bg-surface text-muted">
+                  <div className="mb-3 flex h-11 w-11 items-center justify-center border border-hairline bg-surface text-muted">
                     <CameraOff className="h-5 w-5" strokeWidth={1.5} />
                   </div>
                   <p className="font-mono text-xs font-semibold uppercase tracking-[0.06em] text-ink">
@@ -599,15 +668,21 @@ export function LiveScannerView({
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setActiveTab('gallery')}
-                      className="border border-accent bg-accent px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
+                      onClick={() => {
+                        hapticTick();
+                        setActiveTab('gallery');
+                      }}
+                      className="tactile-key border border-accent bg-accent px-3.5 py-2 text-xs font-medium text-white hover:bg-accent-hover"
                     >
                       Galeri &amp; Demo Sekmesine Geç
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCameraRetryKey((k) => k + 1)}
-                      className="flex items-center gap-1.5 border border-hairline bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-hairline-strong"
+                      onClick={() => {
+                        hapticTick();
+                        setCameraRetryKey((k) => k + 1);
+                      }}
+                      className="tactile-key flex items-center gap-1.5 border border-hairline bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-hairline-strong"
                     >
                       <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
                       <span>Tekrar Dene</span>
@@ -616,7 +691,7 @@ export function LiveScannerView({
                 </div>
               ) : (
                 <div
-                  className="relative mx-auto w-full max-h-[340px]"
+                  className="relative mx-auto w-full max-h-[356px]"
                   style={{
                     aspectRatio: `${videoDims.w} / ${videoDims.h}`,
                   }}
@@ -635,7 +710,7 @@ export function LiveScannerView({
                     className="block h-full w-full object-contain"
                   />
 
-                  {/* 1.5px Technical Viewfinder Corner Brackets */}
+                  {/* 1.5px Technical Optical Viewfinder Reticle */}
                   <div
                     className="pointer-events-none absolute inset-3 z-10"
                     aria-hidden="true"
@@ -644,9 +719,22 @@ export function LiveScannerView({
                     <span className="absolute top-0 right-0 h-4 w-4 border-t-[1.5px] border-r-[1.5px] border-[#F6F6F3]/90" />
                     <span className="absolute bottom-0 left-0 h-4 w-4 border-b-[1.5px] border-l-[1.5px] border-[#F6F6F3]/90" />
                     <span className="absolute bottom-0 right-0 h-4 w-4 border-b-[1.5px] border-r-[1.5px] border-[#F6F6F3]/90" />
-                    {/* Subtle center crosshair */}
-                    <span className="absolute top-1/2 left-1/2 h-3 w-[1px] -translate-x-1/2 -translate-y-1/2 bg-[#F6F6F3]/40" />
-                    <span className="absolute top-1/2 left-1/2 h-[1px] w-3 -translate-x-1/2 -translate-y-1/2 bg-[#F6F6F3]/40" />
+
+                    {/* Center hairline cross */}
+                    <span className="absolute top-1/2 left-1/2 h-3.5 w-[1px] -translate-x-1/2 -translate-y-1/2 bg-[#F6F6F3]/45" />
+                    <span className="absolute top-1/2 left-1/2 h-[1px] w-3.5 -translate-x-1/2 -translate-y-1/2 bg-[#F6F6F3]/45" />
+
+                    {/* Subtle optical rangefinder scale ticks along bottom edge */}
+                    <div className="absolute right-8 bottom-0 left-8 flex items-end justify-between opacity-45">
+                      {Array.from({ length: 13 }).map((_, idx) => (
+                        <span
+                          key={idx}
+                          className={`w-[1px] bg-[#F6F6F3] ${
+                            idx % 4 === 0 ? 'h-2' : 'h-1'
+                          }`}
+                        />
+                      ))}
+                    </div>
                   </div>
 
                   {/* Top-Right Live FPS / Nyquist Readout */}
@@ -660,19 +748,26 @@ export function LiveScannerView({
                     </span>
                   </div>
 
-                  {/* Top-Left Live Recording / Continuous Loop Status */}
-                  {(isRecording || continuousLoop) && (
-                    <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5 border border-accent bg-[#141413]/85 px-2 py-1 text-[10px] text-[#F6F6F3]">
-                      <span className="inline-block h-1.5 w-1.5 bg-accent" />
-                      <span className="tabular-mono font-medium uppercase">
-                        {radarAnalyzing
-                          ? 'ANALİZ'
-                          : isRecording
-                            ? `KAYIT ${(captureProgress * 3.0).toFixed(1)}s`
-                            : `RADAR #${radarCycleCount}`}
-                      </span>
-                    </div>
-                  )}
+                  {/* Top-Left Live Recording / Continuous Loop / Stabilization HUD */}
+                  <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5">
+                    {(isRecording || continuousLoop) && (
+                      <div className="flex items-center gap-1.5 border border-accent bg-[#141413]/85 px-2 py-1 text-[10px] text-[#F6F6F3]">
+                        <span className="led-active inline-block h-1.5 w-1.5 bg-accent" />
+                        <span className="tabular-mono font-medium uppercase">
+                          {radarAnalyzing
+                            ? 'ANALİZ'
+                            : isRecording
+                              ? `KAYIT ${(captureProgress * 3.0).toFixed(1)}s`
+                              : `RADAR #${radarCycleCount}`}
+                        </span>
+                      </div>
+                    )}
+                    {settings.stabilize && (
+                      <div className="border border-[#E2E2DC]/30 bg-[#141413]/80 px-1.5 py-1 font-mono text-[9px] uppercase text-[#E2E2DC]">
+                        STAB
+                      </div>
+                    )}
+                  </div>
 
                   {/* Continuous Loop Auto-Detected Target Bounding Box & Live Hz Label */}
                   {continuousLoop && radarResult && (
@@ -700,8 +795,9 @@ export function LiveScannerView({
                           </div>
                         </div>
                       ) : (
-                        <div className="absolute bottom-2.5 left-2.5 border border-[#E2E2DC]/40 bg-[#141413]/85 px-2 py-1 font-mono text-[10px] uppercase text-[#E2E2DC]">
-                          Belirgin Titreşim Yok (SNR {radarResult.snrDb.toFixed(1)} dB)
+                        <div className="absolute bottom-3 left-3 border border-[#E2E2DC]/40 bg-[#141413]/85 px-2 py-1 font-mono text-[10px] uppercase text-[#E2E2DC]">
+                          Belirgin Titreşim Yok (SNR{' '}
+                          {radarResult.snrDb.toFixed(1)} dB)
                         </div>
                       )}
                     </div>
@@ -709,44 +805,94 @@ export function LiveScannerView({
 
                   {/* Camera initializing placeholder */}
                   {cameraStatus === 'initializing' && (
-                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-canvas">
-                      <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted">
-                        Kamera Başlatılıyor...
+                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-canvas">
+                      <span className="led-active inline-block h-2 w-2 bg-accent" />
+                      <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+                        Optik Sensör Başlatılıyor...
                       </span>
                     </div>
                   )}
                 </div>
               )}
             </div>
+
+            {/* Live Continuous Radar Readout Bar directly below viewfinder */}
+            {continuousLoop && radarResult && (
+              <div className="mt-2 flex items-center justify-between border border-hairline bg-canvas px-3 py-1.5 text-[11px]">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-muted">
+                    Radar #{radarCycleCount}
+                  </span>
+                  <span className="tabular-mono font-bold text-ink">
+                    {radarResult.hasVibration
+                      ? `${radarResult.dominantFreqHz.toFixed(2)} Hz`
+                      : '— Hz'}
+                  </span>
+                </div>
+                <div className="tabular-mono flex items-center gap-2 text-[10px] text-muted">
+                  <span>{Math.round(radarResult.rpm)} RPM</span>
+                  <span>·</span>
+                  <span>SNR {radarResult.snrDb.toFixed(1)} dB</span>
+                </div>
+              </div>
+            )}
           </div>
 
+          {/* Subtle calibrated Swiss drafting ruler strip */}
+          <div className="swiss-ticks h-1.5 w-full border-b border-hairline bg-canvas" />
+
           {/* Off-White Tactile Control Console */}
-          <div className="flex flex-1 flex-col justify-between gap-4 bg-canvas px-4 py-4">
+          <div className="safe-bottom flex flex-1 flex-col justify-between gap-4 bg-canvas px-4 pt-4 pb-4">
             {/* Primary Action Row: Big International Orange Circular Scan Button + Continuous Loop Switch */}
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
               {/* Left Readout / Status */}
               <div className="flex flex-col">
                 <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-muted">
-                  Ölçüm Penceresi
+                  Pencere
                 </span>
                 <span className="tabular-mono mt-0.5 text-sm font-semibold text-ink">
                   3.0 sn
                 </span>
                 <span className="tabular-mono text-[10px] text-muted">
-                  Maks {nyquistHz.toFixed(1)} Hz
+                  ≤ {nyquistHz.toFixed(1)} Hz
                 </span>
               </div>
 
-              {/* Center Circular International Orange Shutter Button */}
+              {/* Center Circular International Orange Shutter Button with Precision SVG Ring */}
               <button
                 type="button"
                 onClick={handleSingleScan}
-                disabled={
-                  cameraStatus !== 'ready' || controlsDisabled
-                }
-                className="group relative flex h-24 w-24 flex-col items-center justify-center rounded-full border border-hairline-strong bg-surface p-1.5 transition-transform active:scale-95 disabled:opacity-45"
+                disabled={cameraStatus !== 'ready' || controlsDisabled}
+                className="tactile-key group relative flex h-[100px] w-[100px] items-center justify-center rounded-full border border-hairline-strong bg-surface p-2 disabled:opacity-45"
                 aria-label="3 saniyelik titreşim taraması başlat"
               >
+                {/* Precision SVG circular progress sweep */}
+                <svg
+                  className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
+                  viewBox="0 0 100 100"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="#E2E2DC"
+                    strokeWidth="2"
+                  />
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="#E84C22"
+                    strokeWidth="2.5"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringOffset}
+                    strokeLinecap="butt"
+                  />
+                </svg>
+
                 <span
                   className={`flex h-full w-full flex-col items-center justify-center rounded-full transition-colors ${
                     isRecording && !continuousLoop
@@ -765,7 +911,7 @@ export function LiveScannerView({
                 </span>
               </button>
 
-              {/* Right Continuous Loop ("Sürekli Döngü") Toggle */}
+              {/* Right Continuous Loop ("Sürekli Döngü") Hardware Toggle */}
               <div className="flex flex-col items-end">
                 <button
                   type="button"
@@ -777,23 +923,37 @@ export function LiveScannerView({
                     (isRecording && !continuousLoop)
                   }
                   onClick={handleToggleContinuous}
-                  className="flex flex-col items-end gap-1.5 disabled:opacity-45"
+                  className="tactile-key flex flex-col items-end gap-1.5 disabled:opacity-45"
                 >
                   <span className="flex items-center gap-1 font-mono text-[9px] font-medium uppercase tracking-[0.06em] text-muted">
                     <Repeat className="h-3 w-3" strokeWidth={1.75} />
                     <span>Sürekli Döngü</span>
                   </span>
                   <span
-                    className={`relative inline-flex h-6 w-11 items-center border transition-colors ${
+                    className={`relative inline-flex h-6 w-12 items-center border transition-colors ${
                       continuousLoop
                         ? 'border-accent bg-accent'
                         : 'border-hairline-strong bg-surface'
                     }`}
                   >
                     <span
+                      className={`pointer-events-none absolute left-1.5 font-mono text-[8px] font-bold ${
+                        continuousLoop ? 'text-white/80' : 'text-transparent'
+                      }`}
+                    >
+                      I
+                    </span>
+                    <span
+                      className={`pointer-events-none absolute right-1.5 font-mono text-[8px] font-bold ${
+                        continuousLoop ? 'text-transparent' : 'text-muted'
+                      }`}
+                    >
+                      O
+                    </span>
+                    <span
                       className={`inline-block h-4 w-4 transition-transform ${
                         continuousLoop
-                          ? 'translate-x-5.5 bg-white'
+                          ? 'translate-x-6.5 bg-white'
                           : 'translate-x-1 bg-ink'
                       }`}
                     />
@@ -817,10 +977,10 @@ export function LiveScannerView({
 
       {/* TAB 2: GALERİ & DEMO */}
       {activeTab === 'gallery' && (
-        <div className="flex flex-1 flex-col gap-4 bg-canvas px-4 py-4">
+        <div className="safe-bottom flex flex-1 flex-col gap-3.5 bg-canvas px-4 py-4">
           {/* 60 FPS Video Upload Panel */}
           <section className="border border-hairline bg-surface p-4">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-2.5 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Upload className="h-4 w-4 text-accent" strokeWidth={1.75} />
                 <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.06em] text-ink">
@@ -848,9 +1008,12 @@ export function LiveScannerView({
 
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => {
+                hapticTick();
+                fileInputRef.current?.click();
+              }}
               disabled={controlsDisabled}
-              className="flex w-full items-center justify-center gap-2 border border-ink bg-ink px-4 py-3 text-xs font-semibold tracking-wide text-white transition-colors hover:bg-[#2A2A28] disabled:opacity-50"
+              className="tactile-key flex w-full items-center justify-center gap-2 border border-ink bg-ink px-4 py-3 text-xs font-semibold tracking-wide text-white hover:bg-[#2A2A28] disabled:opacity-50"
             >
               <Film className="h-4 w-4" strokeWidth={1.75} />
               <span>
@@ -897,7 +1060,7 @@ export function LiveScannerView({
                 </h2>
               </div>
               <span className="font-mono text-[9px] uppercase text-muted">
-                Tek Tık
+                Kalibrasyon
               </span>
             </div>
 
@@ -913,24 +1076,47 @@ export function LiveScannerView({
                   type="button"
                   disabled={controlsDisabled}
                   onClick={() => {
+                    hapticShutter();
                     setLocalError(null);
                     onClearError();
                     onRunSynthetic(freq);
                   }}
-                  className="group flex flex-col items-start border border-hairline bg-canvas px-3 py-2.5 text-left transition-colors hover:border-accent hover:bg-surface disabled:opacity-50"
+                  className="tactile-key group flex flex-col items-start border border-hairline bg-canvas px-3 py-2.5 text-left hover:border-accent hover:bg-surface disabled:opacity-50"
                 >
                   <div className="flex w-full items-baseline justify-between">
                     <span className="tabular-mono text-base font-bold text-ink group-hover:text-accent">
                       {freq.toFixed(1)} Hz
                     </span>
                     <span className="font-mono text-[9px] uppercase text-accent">
-                      Çalıştır →
+                      Test →
                     </span>
                   </div>
                   <span className="tabular-mono mt-0.5 text-[10px] text-muted">
                     {Math.round(freq * 60)} RPM · 180 kare
                   </span>
                 </button>
+              ))}
+            </div>
+          </section>
+
+          {/* Compact Swiss Reference Band Card */}
+          <section className="border border-hairline bg-surface px-4 py-3">
+            <div className="mb-2 flex items-center gap-1.5">
+              <Gauge className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
+              <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-muted">
+                Tipik Mekanik Referans Aralıkları
+              </span>
+            </div>
+            <div className="grid grid-cols-3 divide-x divide-hairline border border-hairline bg-canvas text-center">
+              {REFERENCE_BANDS.map((item) => (
+                <div key={item.label} className="px-2 py-2">
+                  <div className="tabular-mono text-[11px] font-semibold text-ink">
+                    {item.range}
+                  </div>
+                  <div className="mt-0.5 truncate text-[9px] text-muted">
+                    {item.label}
+                  </div>
+                </div>
               ))}
             </div>
           </section>
@@ -949,14 +1135,22 @@ interface SettingsStripProps {
 function SettingsStrip({ settings, onChange, disabled }: SettingsStripProps) {
   return (
     <div className="border border-hairline bg-surface">
-      <div className="flex items-center gap-1.5 border-b border-hairline px-3 py-1.5">
-        <SlidersHorizontal className="h-3 w-3 text-muted" strokeWidth={1.75} />
-        <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-muted">
-          DSP Parametreleri
+      <div className="flex items-center justify-between border-b border-hairline px-3 py-1.5">
+        <div className="flex items-center gap-1.5">
+          <SlidersHorizontal
+            className="h-3 w-3 text-muted"
+            strokeWidth={1.75}
+          />
+          <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-muted">
+            DSP Parametreleri
+          </span>
+        </div>
+        <span className="tabular-mono font-mono text-[9px] text-muted">
+          {settings.method === 'phase' ? 'RIESZ' : 'EULER'} · {settings.alpha}x
         </span>
       </div>
 
-      <div className="grid grid-cols-[1fr_1.15fr_auto] divide-x divide-hairline">
+      <div className="grid grid-cols-[1fr_1.18fr_auto] divide-x divide-hairline">
         {/* Method: Faz / Euler */}
         <div className="p-2">
           <div className="mb-1 font-mono text-[9px] uppercase tracking-[0.05em] text-muted">
@@ -966,8 +1160,11 @@ function SettingsStrip({ settings, onChange, disabled }: SettingsStripProps) {
             <button
               type="button"
               disabled={disabled}
-              onClick={() => onChange({ ...settings, method: 'phase' })}
-              className={`py-1 text-[11px] font-medium transition-colors ${
+              onClick={() => {
+                if (settings.method !== 'phase') hapticTick();
+                onChange({ ...settings, method: 'phase' });
+              }}
+              className={`tactile-key py-1.5 text-[11px] font-medium ${
                 settings.method === 'phase'
                   ? 'bg-ink text-white'
                   : 'bg-canvas text-muted hover:text-ink'
@@ -978,8 +1175,11 @@ function SettingsStrip({ settings, onChange, disabled }: SettingsStripProps) {
             <button
               type="button"
               disabled={disabled}
-              onClick={() => onChange({ ...settings, method: 'euler' })}
-              className={`border-l border-hairline py-1 text-[11px] font-medium transition-colors ${
+              onClick={() => {
+                if (settings.method !== 'euler') hapticTick();
+                onChange({ ...settings, method: 'euler' });
+              }}
+              className={`tactile-key border-l border-hairline py-1.5 text-[11px] font-medium ${
                 settings.method === 'euler'
                   ? 'bg-ink text-white'
                   : 'bg-canvas text-muted hover:text-ink'
@@ -1001,8 +1201,11 @@ function SettingsStrip({ settings, onChange, disabled }: SettingsStripProps) {
                 key={a}
                 type="button"
                 disabled={disabled}
-                onClick={() => onChange({ ...settings, alpha: a })}
-                className={`tabular-mono py-1 text-[11px] font-medium transition-colors ${
+                onClick={() => {
+                  if (settings.alpha !== a) hapticTick();
+                  onChange({ ...settings, alpha: a });
+                }}
+                className={`tactile-key tabular-mono py-1.5 text-[11px] font-medium ${
                   idx > 0 ? 'border-l border-hairline' : ''
                 } ${
                   settings.alpha === a
@@ -1017,7 +1220,7 @@ function SettingsStrip({ settings, onChange, disabled }: SettingsStripProps) {
         </div>
 
         {/* Hand Stabilization Toggle */}
-        <div className="flex flex-col items-center justify-between p-2">
+        <div className="flex flex-col items-center justify-between px-2.5 py-2">
           <span className="font-mono text-[9px] uppercase tracking-[0.05em] text-muted">
             El Sabitleme
           </span>
@@ -1026,20 +1229,21 @@ function SettingsStrip({ settings, onChange, disabled }: SettingsStripProps) {
             role="switch"
             aria-checked={settings.stabilize}
             disabled={disabled}
-            onClick={() =>
-              onChange({ ...settings, stabilize: !settings.stabilize })
-            }
-            className="mt-1 flex items-center gap-1.5 disabled:opacity-50"
+            onClick={() => {
+              hapticTick();
+              onChange({ ...settings, stabilize: !settings.stabilize });
+            }}
+            className="tactile-key mt-1 flex items-center disabled:opacity-50"
           >
             <span
-              className={`relative inline-flex h-5 w-9 items-center border transition-colors ${
+              className={`relative inline-flex h-6 w-10 items-center border transition-colors ${
                 settings.stabilize
                   ? 'border-accent bg-accent'
                   : 'border-hairline-strong bg-canvas'
               }`}
             >
               <span
-                className={`inline-block h-3.5 w-3.5 transition-transform ${
+                className={`inline-block h-4 w-4 transition-transform ${
                   settings.stabilize
                     ? 'translate-x-4.5 bg-white'
                     : 'translate-x-0.5 bg-ink'

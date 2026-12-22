@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle optical plate border inside adaptive safe zone -->
+    <path
+        android:pathData="M24,24 L84,24 L84,84 L24,84 Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#E2E2DC"
+        android:strokeWidth="1.2" />
+
+    <!-- Technical viewfinder corner brackets -->
+    <path
+        android:pathData="M31,39 L31,31 L39,31 M69,31 L77,31 L77,39 M31,69 L31,77 L39,77 M69,77 L77,77 L77,69"
+        android:strokeColor="#141413"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="square" />
+
+    <!-- Horizontal baseline -->
+    <path
+        android:pathData="M33,54 L75,54"
+        android:strokeColor="#E2E2DC"
+        android:strokeWidth="1.2" />
+
+    <!-- Precision optical vibration waveform -->
+    <path
+        android:pathData="M33,54 C38,54 40,39 45,39 C50,39 51,69 56,69 C61,69 63,42 68,42 C71,42 73,54 75,54"
+        android:strokeColor="#141413"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- International Orange dominant frequency peak indicator -->
+    <path
+        android:pathData="M45,35.5 A3.5,3.5 0 1,0 45,42.5 A3.5,3.5 0 1,0 45,35.5 Z"
+        android:fillColor="#E84C22" />
+</vector>

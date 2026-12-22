@@ -6,6 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { BoundingBox, FrameSequence } from '../dsp/types';
+import { hapticTick } from '../utils/haptics';
 
 export type PlayerViewMode = 'magnified' | 'original' | 'split';
 
@@ -36,6 +37,7 @@ export function CanvasLoopPlayer({
   const [mode, setMode] = useState<PlayerViewMode>(initialMode);
   const [showBox, setShowBox] = useState<boolean>(defaultShowBox);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [speed, setSpeed] = useState<0.5 | 1>(1);
   const [splitRatio, setSplitRatio] = useState<number>(0.5);
   const [frameIndex, setFrameIndex] = useState<number>(0);
 
@@ -48,6 +50,7 @@ export function CanvasLoopPlayer({
   const splitRef = useRef(splitRatio);
   const showBoxRef = useRef(showBox);
   const isPlayingRef = useRef(isPlaying);
+  const speedRef = useRef(speed);
   const frameIndexRef = useRef(0);
   const draggingRef = useRef(false);
 
@@ -55,6 +58,7 @@ export function CanvasLoopPlayer({
   splitRef.current = splitRatio;
   showBoxRef.current = showBox;
   isPlayingRef.current = isPlaying;
+  speedRef.current = speed;
 
   const width = magnifiedSequence.width || originalSequence.width;
   const height = magnifiedSequence.height || originalSequence.height;
@@ -73,7 +77,6 @@ export function CanvasLoopPlayer({
 
     const safeIdx = ((idx % totalFrames) + totalFrames) % totalFrames;
 
-    // Lazy-init offscreen staging canvases (matches exact frame dimensions)
     if (!origCanvasRef.current) {
       origCanvasRef.current = document.createElement('canvas');
     }
@@ -119,7 +122,6 @@ export function CanvasLoopPlayer({
     } else if (currentMode === 'magnified') {
       ctx.drawImage(magCanvas, 0, 0, width, height);
     } else {
-      // Split view: left = original, right = magnified
       const splitX = Math.round(splitRef.current * width);
       if (splitX > 0) {
         ctx.drawImage(origCanvas, 0, 0, splitX, height, 0, 0, splitX, height);
@@ -140,11 +142,10 @@ export function CanvasLoopPlayer({
     }
   };
 
-  // Continuous requestAnimationFrame loop paced accurately to real video FPS
+  // Continuous requestAnimationFrame loop paced accurately to real video FPS * speed
   useEffect(() => {
     if (totalFrames === 0) return;
 
-    const frameIntervalMs = 1000 / fps;
     let rafId = 0;
     let lastTime = performance.now();
     let accumulator = 0;
@@ -157,6 +158,7 @@ export function CanvasLoopPlayer({
       lastTime = now;
 
       if (isPlayingRef.current) {
+        const frameIntervalMs = 1000 / (fps * speedRef.current);
         accumulator += dt;
         if (accumulator >= frameIntervalMs) {
           const steps = Math.floor(accumulator / frameIntervalMs);
@@ -164,7 +166,7 @@ export function CanvasLoopPlayer({
           frameIndexRef.current = (frameIndexRef.current + steps) % totalFrames;
           drawFrame(frameIndexRef.current);
 
-          if (now - lastUiSync > 120) {
+          if (now - lastUiSync > 90) {
             setFrameIndex(frameIndexRef.current);
             lastUiSync = now;
           }
@@ -212,10 +214,12 @@ export function CanvasLoopPlayer({
     }
   };
 
+  const loopPercent = totalFrames > 1 ? (frameIndex / (totalFrames - 1)) * 100 : 0;
+
   return (
     <div className="border border-hairline bg-surface">
       {/* Top Mode Bar */}
-      <div className="flex items-center justify-between border-b border-hairline bg-canvas px-2 py-1.5">
+      <div className="flex items-center justify-between gap-2 border-b border-hairline bg-canvas px-2 py-1.5">
         <div className="grid grid-cols-3 border border-hairline bg-surface">
           {(
             [
@@ -227,8 +231,11 @@ export function CanvasLoopPlayer({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setMode(tab.id)}
-              className={`px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              onClick={() => {
+                if (mode !== tab.id) hapticTick();
+                setMode(tab.id);
+              }}
+              className={`tactile-key px-2.5 py-1 text-[11px] font-medium ${
                 idx > 0 ? 'border-l border-hairline' : ''
               } ${
                 mode === tab.id
@@ -244,8 +251,11 @@ export function CanvasLoopPlayer({
         {autoBbox && (
           <button
             type="button"
-            onClick={() => setShowBox((s) => !s)}
-            className={`flex items-center gap-1 border px-2 py-1 font-mono text-[10px] font-medium uppercase transition-colors ${
+            onClick={() => {
+              hapticTick();
+              setShowBox((s) => !s);
+            }}
+            className={`tactile-key flex items-center gap-1 border px-2 py-1 font-mono text-[10px] font-medium uppercase ${
               showBox
                 ? 'border-accent bg-accent text-white'
                 : 'border-hairline bg-surface text-muted hover:text-ink'
@@ -311,43 +321,79 @@ export function CanvasLoopPlayer({
               className="pointer-events-none absolute inset-y-0 z-20 w-[1.5px] bg-accent"
               style={{ left: `${splitRatio * 100}%` }}
             >
-              <div className="absolute top-1/2 left-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white bg-accent text-[10px] font-bold text-white">
-                ↔
+              <div className="absolute top-1/2 left-1/2 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-0.5 border border-white bg-accent">
+                <span className="h-2.5 w-[1px] bg-white/90" />
               </div>
             </div>
 
-            <span className="pointer-events-none absolute bottom-2 left-2 z-10 border border-[#E2E2DC]/30 bg-[#141413]/80 px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#F6F6F3]">
+            <span className="pointer-events-none absolute bottom-2.5 left-2 z-10 border border-[#E2E2DC]/30 bg-[#141413]/85 px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#F6F6F3]">
               {leftLabel}
             </span>
-            <span className="pointer-events-none absolute right-2 bottom-2 z-10 border border-accent bg-[#141413]/80 px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#F6F6F3]">
+            <span className="pointer-events-none absolute right-2 bottom-2.5 z-10 border border-accent bg-[#141413]/85 px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#F6F6F3]">
               {rightLabel}
             </span>
           </>
         )}
+
+        {/* Thin Loop Position Scrubber Hairline */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2px] bg-[#141413]/60">
+          <div
+            className="h-full bg-accent"
+            style={{ width: `${loopPercent}%` }}
+          />
+        </div>
       </div>
 
       {/* Playback Footer Strip */}
-      <div className="flex items-center justify-between border-t border-hairline bg-canvas px-3 py-1.5 text-[10px]">
-        <button
-          type="button"
-          onClick={() => setIsPlaying((p) => !p)}
-          className="flex items-center gap-1.5 font-mono font-medium uppercase text-ink hover:text-accent"
-        >
-          {isPlaying ? (
-            <>
-              <Pause className="h-3 w-3" strokeWidth={2} />
-              <span>Duraklat</span>
-            </>
-          ) : (
-            <>
-              <Play className="h-3 w-3" strokeWidth={2} />
-              <span>Oynat</span>
-            </>
-          )}
-        </button>
+      <div className="flex items-center justify-between gap-2 border-t border-hairline bg-canvas px-3 py-1.5 text-[10px]">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              hapticTick();
+              setIsPlaying((p) => !p);
+            }}
+            className="tactile-key flex items-center gap-1.5 font-mono font-semibold uppercase text-ink hover:text-accent"
+          >
+            {isPlaying ? (
+              <>
+                <Pause className="h-3 w-3" strokeWidth={2} />
+                <span>Duraklat</span>
+              </>
+            ) : (
+              <>
+                <Play className="h-3 w-3" strokeWidth={2} />
+                <span>Oynat</span>
+              </>
+            )}
+          </button>
+
+          {/* Slow-Motion Speed Toggle (0.5x / 1.0x) */}
+          <div className="inline-flex border border-hairline bg-surface">
+            {([0.5, 1] as const).map((s, idx) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => {
+                  if (speed !== s) hapticTick();
+                  setSpeed(s);
+                }}
+                className={`tabular-mono px-1.5 py-0.5 text-[9px] font-medium ${
+                  idx > 0 ? 'border-l border-hairline' : ''
+                } ${
+                  speed === s
+                    ? 'bg-ink text-white'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                {s === 0.5 ? '0.5x' : '1.0x'}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <span className="tabular-mono text-muted">
-          Kare {frameIndex + 1}/{totalFrames} · {fps.toFixed(1)} FPS
+          {frameIndex + 1}/{totalFrames} · {fps.toFixed(1)} FPS
         </span>
       </div>
     </div>

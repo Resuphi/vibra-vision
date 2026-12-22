@@ -1,7 +1,9 @@
-import { Download } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { Check, Download, Share2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { MagnifyMethod } from '../dsp/magnifier';
 import type { AnalysisResult, FrameSequence } from '../dsp/types';
+import { hapticSuccess, hapticTick } from '../utils/haptics';
+import { exportCanvasAsPng, isNativeApp } from '../utils/native';
 
 interface AnalysisChartsProps {
   analysis: AnalysisResult;
@@ -52,7 +54,6 @@ function drawEnergyMapChart(
   const drawX = Math.round((boxW - drawW) / 2);
   const drawY = pad + Math.round((availH - drawH) / 2);
 
-  // Build composite image buffer (grayscale base + thermal/orange energy overlay)
   const off = document.createElement('canvas');
   off.width = fw;
   off.height = fh;
@@ -64,10 +65,9 @@ function drawEnergyMapChart(
   const energy = analysis.energyMap;
   const pixelCount = fw * fh;
 
-  let maxE = 0;
   const sorted = Float32Array.from(energy).sort();
   const floorE = sorted[Math.floor(pixelCount * 0.5)] ?? 0;
-  maxE = sorted[pixelCount - 1] ?? 1;
+  const maxE = sorted[pixelCount - 1] ?? 1;
   const rangeE = Math.max(maxE - floorE, 1e-4);
 
   for (let i = 0; i < pixelCount; i++) {
@@ -76,14 +76,12 @@ function drawEnergyMapChart(
       0.299 * firstFrame[p] +
       0.587 * firstFrame[p + 1] +
       0.114 * firstFrame[p + 2];
-    // Slightly dim grayscale base so orange energy pops with Swiss clarity
     const base = gray * 0.78 + 20;
 
     const rawNorm = (energy[i] - floorE) / rangeE;
     const clamped = rawNorm <= 0.12 ? 0 : Math.min(1, (rawNorm - 0.12) / 0.88);
     const intensity = Math.pow(clamped, 0.85);
 
-    // Thermal amber -> International Orange (#E84C22) ramp
     const overlayR = 232 + (1 - intensity) * 20;
     const overlayG = 76 + (1 - intensity) * 110;
     const overlayB = 34 * (1 - intensity * 0.5);
@@ -99,12 +97,10 @@ function drawEnergyMapChart(
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(off, drawX, drawY, drawW, drawH);
 
-  // Subtle 1px border around rendered image
   ctx.strokeStyle = GRID_COLOR;
   ctx.lineWidth = 1;
   ctx.strokeRect(drawX + 0.5, drawY + 0.5, drawW - 1, drawH - 1);
 
-  // Auto-detected target bounding box corner brackets
   const b = analysis.autoBbox;
   const bx = drawX + b.x * drawW;
   const by = drawY + b.y * drawH;
@@ -115,25 +111,20 @@ function drawEnergyMapChart(
   ctx.strokeStyle = ACCENT_COLOR;
   ctx.lineWidth = 1.75;
   ctx.beginPath();
-  // Top-left
   ctx.moveTo(bx, by + corner);
   ctx.lineTo(bx, by);
   ctx.lineTo(bx + corner, by);
-  // Top-right
   ctx.moveTo(bx + bw - corner, by);
   ctx.lineTo(bx + bw, by);
   ctx.lineTo(bx + bw, by + corner);
-  // Bottom-left
   ctx.moveTo(bx, by + bh - corner);
   ctx.lineTo(bx, by + bh);
   ctx.lineTo(bx + corner, by + bh);
-  // Bottom-right
   ctx.moveTo(bx + bw - corner, by + bh);
   ctx.lineTo(bx + bw, by + bh);
   ctx.lineTo(bx + bw, by + bh - corner);
   ctx.stroke();
 
-  // Small technical label on bbox
   const tagText = analysis.hasVibration
     ? `${analysis.dominantFreqHz.toFixed(2)} Hz`
     : 'ROI';
@@ -146,7 +137,6 @@ function drawEnergyMapChart(
   ctx.textBaseline = 'middle';
   ctx.fillText(tagText, bx + 4, tagY + 7);
 
-  // Compact Swiss colorbar legend at bottom
   const legY = boxH - legendH + 4;
   const barW = Math.min(120, drawW * 0.45);
   const barX = drawX + drawW - barW;
@@ -194,7 +184,6 @@ function drawTimeSignalChart(
   const n = sig.length;
   const durationSec = n > 1 ? (n - 1) / analysis.fps : 1;
 
-  // Grid lines
   ctx.strokeStyle = GRID_COLOR;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -211,7 +200,6 @@ function drawTimeSignalChart(
   }
   ctx.stroke();
 
-  // Zero reference line
   const midY = padT + plotH / 2;
   ctx.strokeStyle = AXIS_COLOR;
   ctx.lineWidth = 1;
@@ -220,7 +208,6 @@ function drawTimeSignalChart(
   ctx.lineTo(padL + plotW, Math.round(midY) + 0.5);
   ctx.stroke();
 
-  // Axis labels
   ctx.fillStyle = MUTED_COLOR;
   ctx.font = `500 9px ${MONO_FONT}`;
   ctx.textAlign = 'right';
@@ -246,7 +233,6 @@ function drawTimeSignalChart(
   }
   const norm = maxAbs > 1e-8 ? 1 / maxAbs : 1;
 
-  // Plot waveform
   ctx.strokeStyle = INK_COLOR;
   ctx.lineWidth = 1.4;
   ctx.lineJoin = 'round';
@@ -283,7 +269,6 @@ function drawFftSpectrumChart(
   const { fftFreqs, fftMagnitudes, nyquistHz, dominantFreqHz, hasVibration } =
     analysis;
 
-  // Grid lines
   ctx.strokeStyle = GRID_COLOR;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -300,7 +285,6 @@ function drawFftSpectrumChart(
   }
   ctx.stroke();
 
-  // Y labels
   ctx.fillStyle = MUTED_COLOR;
   ctx.font = `500 9px ${MONO_FONT}`;
   ctx.textAlign = 'right';
@@ -309,7 +293,6 @@ function drawFftSpectrumChart(
   ctx.fillText('0.5', padL - 6, padT + plotH / 2);
   ctx.fillText('0.0', padL - 6, padT + plotH);
 
-  // X labels (Hz)
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   for (let i = 0; i <= freqTicks; i++) {
@@ -318,7 +301,6 @@ function drawFftSpectrumChart(
     ctx.fillText(`${fVal.toFixed(0)} Hz`, x, padT + plotH + 6);
   }
 
-  // Nyquist dashed boundary line at right edge
   const nyqX = padL + plotW;
   ctx.save();
   ctx.strokeStyle = MUTED_COLOR;
@@ -344,7 +326,6 @@ function drawFftSpectrumChart(
   }
   const invMax = maxMag > 1e-12 ? 1 / maxMag : 1;
 
-  // Area fill under spectrum
   ctx.fillStyle = 'rgba(20, 20, 19, 0.06)';
   ctx.beginPath();
   ctx.moveTo(padL, padT + plotH);
@@ -359,7 +340,6 @@ function drawFftSpectrumChart(
   ctx.closePath();
   ctx.fill();
 
-  // Spectrum curve
   ctx.strokeStyle = INK_COLOR;
   ctx.lineWidth = 1.4;
   ctx.lineJoin = 'round';
@@ -374,9 +354,7 @@ function drawFftSpectrumChart(
   }
   ctx.stroke();
 
-  // Dominant frequency peak highlight (#E84C22 dot + callout label)
   if (dominantFreqHz > 0 && dominantFreqHz <= nyquistHz) {
-    // Interpolate peak height from nearest FFT bin
     let nearestIdx = 1;
     let bestDist = Infinity;
     for (let i = 1; i < fftFreqs.length; i++) {
@@ -390,7 +368,6 @@ function drawFftSpectrumChart(
     const px = padL + (dominantFreqHz / nyquistHz) * plotW;
     const py = padT + plotH - peakNorm * (plotH * 0.88);
 
-    // Subtle vertical accent hairline
     ctx.strokeStyle = 'rgba(232, 76, 34, 0.35)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -398,13 +375,11 @@ function drawFftSpectrumChart(
     ctx.lineTo(px, padT + plotH);
     ctx.stroke();
 
-    // Accent dot
     ctx.fillStyle = hasVibration ? ACCENT_COLOR : MUTED_COLOR;
     ctx.beginPath();
     ctx.arc(px, py, 3.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Peak label badge
     const label = `${dominantFreqHz.toFixed(2)} Hz`;
     ctx.font = `600 10px ${MONO_FONT}`;
     const lw = ctx.measureText(label).width + 8;
@@ -446,6 +421,11 @@ export function AnalysisCharts({
   const energyCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const timeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fftCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [exportState, setExportState] = useState<'idle' | 'busy' | 'done'>(
+    'idle'
+  );
+
+  const native = isNativeApp();
 
   useEffect(() => {
     const renderAll = () => {
@@ -474,158 +454,161 @@ export function AnalysisCharts({
     return () => window.removeEventListener('resize', renderAll);
   }, [analysis, originalSequence]);
 
-  const handleDownloadReportPng = () => {
-    const reportW = 920;
-    const reportH = 1320;
-    const canvas = document.createElement('canvas');
-    canvas.width = reportW;
-    canvas.height = reportH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  const handleDownloadReportPng = async () => {
+    if (exportState === 'busy') return;
+    hapticTick();
+    setExportState('busy');
 
-    // Ground
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, reportW, reportH);
+    try {
+      const reportW = 920;
+      const reportH = 1320;
+      const canvas = document.createElement('canvas');
+      canvas.width = reportW;
+      canvas.height = reportH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
-    const margin = 40;
-    const innerW = reportW - margin * 2;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, reportW, reportH);
 
-    // Header
-    ctx.fillStyle = ACCENT_COLOR;
-    ctx.fillRect(margin, margin, 10, 10);
+      const margin = 40;
+      const innerW = reportW - margin * 2;
 
-    ctx.fillStyle = INK_COLOR;
-    ctx.font = `700 18px ${MONO_FONT}`;
-    ctx.textBaseline = 'top';
-    ctx.textAlign = 'left';
-    ctx.fillText('VIBRA // OPTİK TİTREŞİM ÖLÇÜM RAPORU', margin + 18, margin - 3);
-
-    ctx.fillStyle = MUTED_COLOR;
-    ctx.font = `500 12px ${MONO_FONT}`;
-    ctx.textAlign = 'right';
-    const stamp = new Date().toLocaleString('tr-TR');
-    ctx.fillText(`${sourceLabel} · ${stamp}`, reportW - margin, margin);
-
-    ctx.strokeStyle = '#E2E2DC';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(margin, margin + 28);
-    ctx.lineTo(reportW - margin, margin + 28);
-    ctx.stroke();
-
-    // Summary Box
-    const sumY = margin + 44;
-    const sumH = 112;
-    ctx.fillStyle = '#F6F6F3';
-    ctx.fillRect(margin, sumY, innerW, sumH);
-    ctx.strokeStyle = '#E2E2DC';
-    ctx.strokeRect(margin, sumY, innerW, sumH);
-
-    ctx.fillStyle = MUTED_COLOR;
-    ctx.font = `600 11px ${MONO_FONT}`;
-    ctx.textAlign = 'left';
-    ctx.fillText('BASKIN FREKANS', margin + 20, sumY + 16);
-
-    ctx.fillStyle = INK_COLOR;
-    ctx.font = `700 38px ${MONO_FONT}`;
-    ctx.fillText(
-      `${analysis.dominantFreqHz.toFixed(2)} Hz`,
-      margin + 20,
-      sumY + 38
-    );
-
-    ctx.fillStyle = ACCENT_COLOR;
-    ctx.font = `600 18px ${MONO_FONT}`;
-    ctx.fillText(`${Math.round(analysis.rpm)} RPM`, margin + 275, sumY + 52);
-
-    // Right metadata block inside summary
-    const metaX = margin + 470;
-    ctx.fillStyle = INK_COLOR;
-    ctx.font = `500 13px ${MONO_FONT}`;
-    ctx.fillText(
-      `FPS / Nyquist : ${analysis.fps.toFixed(1)} FPS · ${analysis.nyquistHz.toFixed(1)} Hz`,
-      metaX,
-      sumY + 20
-    );
-    ctx.fillText(
-      `SNR / Durum   : ${analysis.snrDb.toFixed(1)} dB · ${analysis.hasVibration ? 'TİTREŞİM VAR' : 'ZAYIF SİNYAL'}`,
-      metaX,
-      sumY + 44
-    );
-    ctx.fillText(
-      `Yöntem / α    : ${method === 'phase' ? 'Riesz Faz' : 'Euler'} · ${alpha}x`,
-      metaX,
-      sumY + 68
-    );
-    if (syntheticMeta) {
       ctx.fillStyle = ACCENT_COLOR;
-      ctx.fillText(
-        `Sentetik Hedef: ${syntheticMeta.targetFreqHz.toFixed(2)} Hz (Hata %${syntheticMeta.errorPercent.toFixed(2)})`,
-        metaX,
-        sumY + 90
-      );
-    }
+      ctx.fillRect(margin, margin, 10, 10);
 
-    // Helper to draw a framed chart section into the report
-    const drawSection = (
-      title: string,
-      yTop: number,
-      chartH: number,
-      renderFn: (c: CanvasRenderingContext2D, cw: number, ch: number) => void
-    ) => {
       ctx.fillStyle = INK_COLOR;
-      ctx.font = `700 13px ${MONO_FONT}`;
-      ctx.textAlign = 'left';
+      ctx.font = `700 18px ${MONO_FONT}`;
       ctx.textBaseline = 'top';
-      ctx.fillText(title, margin, yTop);
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        'VIBRA // OPTİK TİTREŞİM ÖLÇÜM RAPORU',
+        margin + 18,
+        margin - 3
+      );
 
-      const boxY = yTop + 22;
-      ctx.save();
-      ctx.translate(margin, boxY);
-      renderFn(ctx, innerW, chartH);
-      ctx.restore();
+      ctx.fillStyle = MUTED_COLOR;
+      ctx.font = `500 12px ${MONO_FONT}`;
+      ctx.textAlign = 'right';
+      const stamp = new Date().toLocaleString('tr-TR');
+      ctx.fillText(`${sourceLabel} · ${stamp}`, reportW - margin, margin);
 
       ctx.strokeStyle = '#E2E2DC';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(margin, boxY, innerW, chartH);
-    };
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(margin, margin + 28);
+      ctx.lineTo(reportW - margin, margin + 28);
+      ctx.stroke();
 
-    drawSection('01 // TİTREŞİM ENERJİ HARİTASI (2B RMS)', sumY + sumH + 28, 370, (c, cw, ch) =>
-      drawEnergyMapChart(c, cw, ch, analysis, originalSequence)
-    );
-    drawSection('02 // ZAMANSAL TİTREŞİM SİNYALİ (BANT GEÇİREN)', sumY + sumH + 436, 260, (c, cw, ch) =>
-      drawTimeSignalChart(c, cw, ch, analysis)
-    );
-    drawSection('03 // FFT FREKANS SPEKTRUMU (0 Hz – NYQUIST)', sumY + sumH + 734, 290, (c, cw, ch) =>
-      drawFftSpectrumChart(c, cw, ch, analysis)
-    );
+      const sumY = margin + 44;
+      const sumH = 112;
+      ctx.fillStyle = '#F6F6F3';
+      ctx.fillRect(margin, sumY, innerW, sumH);
+      ctx.strokeStyle = '#E2E2DC';
+      ctx.strokeRect(margin, sumY, innerW, sumH);
 
-    // Footer
-    ctx.fillStyle = MUTED_COLOR;
-    ctx.font = `500 10px ${MONO_FONT}`;
-    ctx.textAlign = 'left';
-    ctx.fillText(
-      'VibraVision · %100 Cihaz İçi Optik Titreşim Analizi (Sunucusuz)',
-      margin,
-      reportH - 28
-    );
+      ctx.fillStyle = MUTED_COLOR;
+      ctx.font = `600 11px ${MONO_FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillText('BASKIN FREKANS', margin + 20, sumY + 16);
 
-    const filename = `vibra-rapor-${analysis.dominantFreqHz.toFixed(2)}Hz.png`;
-    if (canvas.toBlob) {
-      canvas.toBlob((blob) => {
-        if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = filename;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }, 'image/png');
-    } else {
-      const link = document.createElement('a');
-      link.href = canvas.toDataURL('image/png');
-      link.download = filename;
-      link.click();
+      ctx.fillStyle = INK_COLOR;
+      ctx.font = `700 38px ${MONO_FONT}`;
+      ctx.fillText(
+        `${analysis.dominantFreqHz.toFixed(2)} Hz`,
+        margin + 20,
+        sumY + 38
+      );
+
+      ctx.fillStyle = ACCENT_COLOR;
+      ctx.font = `600 18px ${MONO_FONT}`;
+      ctx.fillText(`${Math.round(analysis.rpm)} RPM`, margin + 275, sumY + 52);
+
+      const metaX = margin + 470;
+      ctx.fillStyle = INK_COLOR;
+      ctx.font = `500 13px ${MONO_FONT}`;
+      ctx.fillText(
+        `FPS / Nyquist : ${analysis.fps.toFixed(1)} FPS · ${analysis.nyquistHz.toFixed(1)} Hz`,
+        metaX,
+        sumY + 20
+      );
+      ctx.fillText(
+        `SNR / Durum   : ${analysis.snrDb.toFixed(1)} dB · ${analysis.hasVibration ? 'TİTREŞİM VAR' : 'ZAYIF SİNYAL'}`,
+        metaX,
+        sumY + 44
+      );
+      ctx.fillText(
+        `Yöntem / α    : ${method === 'phase' ? 'Riesz Faz' : 'Euler'} · ${alpha}x`,
+        metaX,
+        sumY + 68
+      );
+      if (syntheticMeta) {
+        ctx.fillStyle = ACCENT_COLOR;
+        ctx.fillText(
+          `Sentetik Hedef: ${syntheticMeta.targetFreqHz.toFixed(2)} Hz (Hata %${syntheticMeta.errorPercent.toFixed(2)})`,
+          metaX,
+          sumY + 90
+        );
+      }
+
+      const drawSection = (
+        title: string,
+        yTop: number,
+        chartH: number,
+        renderFn: (c: CanvasRenderingContext2D, cw: number, ch: number) => void
+      ) => {
+        ctx.fillStyle = INK_COLOR;
+        ctx.font = `700 13px ${MONO_FONT}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(title, margin, yTop);
+
+        const boxY = yTop + 22;
+        ctx.save();
+        ctx.translate(margin, boxY);
+        renderFn(ctx, innerW, chartH);
+        ctx.restore();
+
+        ctx.strokeStyle = '#E2E2DC';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(margin, boxY, innerW, chartH);
+      };
+
+      drawSection(
+        '01 // TİTREŞİM ENERJİ HARİTASI (2B RMS)',
+        sumY + sumH + 28,
+        370,
+        (c, cw, ch) => drawEnergyMapChart(c, cw, ch, analysis, originalSequence)
+      );
+      drawSection(
+        '02 // ZAMANSAL TİTREŞİM SİNYALİ (BANT GEÇİREN)',
+        sumY + sumH + 436,
+        260,
+        (c, cw, ch) => drawTimeSignalChart(c, cw, ch, analysis)
+      );
+      drawSection(
+        '03 // FFT FREKANS SPEKTRUMU (0 Hz – NYQUIST)',
+        sumY + sumH + 734,
+        290,
+        (c, cw, ch) => drawFftSpectrumChart(c, cw, ch, analysis)
+      );
+
+      ctx.fillStyle = MUTED_COLOR;
+      ctx.font = `500 10px ${MONO_FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        'VibraVision · %100 Cihaz İçi Optik Titreşim Analizi (Sunucusuz)',
+        margin,
+        reportH - 28
+      );
+
+      const filename = `vibra-rapor-${analysis.dominantFreqHz.toFixed(2)}Hz.png`;
+      await exportCanvasAsPng(canvas, filename);
+      hapticSuccess();
+      setExportState('done');
+      setTimeout(() => setExportState('idle'), 1800);
+    } catch {
+      setExportState('idle');
     }
   };
 
@@ -641,10 +624,7 @@ export function AnalysisCharts({
             2B RMS · Otomatik Kutu
           </span>
         </div>
-        <canvas
-          ref={energyCanvasRef}
-          className="block h-[190px] w-full"
-        />
+        <canvas ref={energyCanvasRef} className="block h-[190px] w-full" />
       </section>
 
       {/* Chart 2: Temporal Vibration Signal */}
@@ -657,10 +637,7 @@ export function AnalysisCharts({
             sn vs. Normalize Genlik
           </span>
         </div>
-        <canvas
-          ref={timeCanvasRef}
-          className="block h-[136px] w-full"
-        />
+        <canvas ref={timeCanvasRef} className="block h-[136px] w-full" />
       </section>
 
       {/* Chart 3: FFT Frequency Spectrum */}
@@ -673,20 +650,40 @@ export function AnalysisCharts({
             0 – {analysis.nyquistHz.toFixed(1)} Hz
           </span>
         </div>
-        <canvas
-          ref={fftCanvasRef}
-          className="block h-[152px] w-full"
-        />
+        <canvas ref={fftCanvasRef} className="block h-[152px] w-full" />
       </section>
 
       {/* Export Engineering Report PNG */}
       <button
         type="button"
-        onClick={handleDownloadReportPng}
-        className="flex w-full items-center justify-center gap-2 border border-hairline-strong bg-surface px-4 py-2.5 text-xs font-semibold text-ink transition-colors hover:border-ink hover:bg-canvas"
+        disabled={exportState === 'busy'}
+        onClick={() => void handleDownloadReportPng()}
+        className="tactile-key flex w-full items-center justify-center gap-2 border border-hairline-strong bg-surface px-4 py-2.5 text-xs font-semibold text-ink hover:border-ink hover:bg-canvas disabled:opacity-60"
       >
-        <Download className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
-        <span>Raporu PNG İndir</span>
+        {exportState === 'done' ? (
+          <>
+            <Check className="h-3.5 w-3.5 text-accent" strokeWidth={2} />
+            <span>Rapor Hazırlandı</span>
+          </>
+        ) : native ? (
+          <>
+            <Share2 className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+            <span>
+              {exportState === 'busy'
+                ? 'Rapor Oluşturuluyor...'
+                : 'Raporu PNG Paylaş / Kaydet'}
+            </span>
+          </>
+        ) : (
+          <>
+            <Download className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+            <span>
+              {exportState === 'busy'
+                ? 'Rapor Oluşturuluyor...'
+                : 'Raporu PNG İndir'}
+            </span>
+          </>
+        )}
       </button>
     </div>
   );
