@@ -5,14 +5,14 @@ const config: CapacitorConfig = {
   appName: 'VibraVision',
   webDir: 'dist',
   android: {
-    backgroundColor: '#F6F6F3',
+    backgroundColor: '#101311',
     allowMixedContent: false,
   },
   plugins: {
     StatusBar: {
       overlaysWebView: false,
-      style: 'LIGHT',
-      backgroundColor: '#F6F6F3',
+      style: 'DARK',
+      backgroundColor: '#101311',
     },
   },
 };

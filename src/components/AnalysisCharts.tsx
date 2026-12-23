@@ -130,20 +130,40 @@ function drawEnergyMapChart(
     : 'ROI';
   ctx.font = `600 10px ${MONO_FONT}`;
   const tw = ctx.measureText(tagText).width + 8;
+  const tagX = Math.max(drawX, Math.min(bx, drawX + drawW - tw));
   const tagY = Math.max(drawY + 2, by - 16);
   ctx.fillStyle = ACCENT_COLOR;
-  ctx.fillRect(bx, tagY, tw, 14);
+  ctx.fillRect(tagX, tagY, tw, 14);
   ctx.fillStyle = '#FFFFFF';
   ctx.textBaseline = 'middle';
-  ctx.fillText(tagText, bx + 4, tagY + 7);
+  ctx.textAlign = 'left';
+  ctx.fillText(tagText, tagX + 4, tagY + 7);
 
+  // Centered full-width colorbar legend (never overlaps on narrow portrait frames)
   const legY = boxH - legendH + 4;
-  const barW = Math.min(120, drawW * 0.45);
-  const barX = drawX + drawW - barW;
+  ctx.font = `500 9.5px ${MONO_FONT}`;
+  const lowLabel = 'Düşük';
+  const highLabel = 'Yüksek RMS';
+  const lowW = ctx.measureText(lowLabel).width;
+  const highW = ctx.measureText(highLabel).width;
+  const gap = 8;
+  const barW = Math.max(
+    48,
+    Math.min(130, boxW - pad * 2 - lowW - highW - gap * 2)
+  );
+  const groupW = lowW + gap + barW + gap + highW;
+  const startX = Math.max(pad, Math.round((boxW - groupW) / 2));
+  const barX = startX + lowW + gap;
+
   const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
   grad.addColorStop(0, '#D9D8D2');
   grad.addColorStop(0.5, '#F2A354');
   grad.addColorStop(1, ACCENT_COLOR);
+
+  ctx.fillStyle = MUTED_COLOR;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText(lowLabel, startX, legY + 5);
 
   ctx.fillStyle = grad;
   ctx.fillRect(barX, legY + 2, barW, 6);
@@ -152,13 +172,7 @@ function drawEnergyMapChart(
   ctx.strokeRect(barX, legY + 2, barW, 6);
 
   ctx.fillStyle = MUTED_COLOR;
-  ctx.font = `500 9px ${MONO_FONT}`;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.fillText('Düşük', drawX, legY + 5);
-  ctx.textAlign = 'right';
-  ctx.fillText('Yüksek RMS', barX - 6, legY + 5);
-  ctx.textAlign = 'left';
+  ctx.fillText(highLabel, barX + barW + gap, legY + 5);
 }
 
 /**
@@ -597,7 +611,7 @@ export function AnalysisCharts({
       ctx.font = `500 10px ${MONO_FONT}`;
       ctx.textAlign = 'left';
       ctx.fillText(
-        'VibraVision · %100 Cihaz İçi Optik Titreşim Analizi (Sunucusuz)',
+        'VibraVision',
         margin,
         reportH - 28
       );
@@ -618,10 +632,10 @@ export function AnalysisCharts({
       <section className="border border-hairline bg-surface">
         <div className="flex items-center justify-between border-b border-hairline px-3 py-2">
           <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-ink">
-            01 // Titreşim Enerji Haritası
+            Titreşim haritası
           </h3>
           <span className="tabular-mono text-[10px] text-muted">
-            2B RMS · Otomatik Kutu
+            RMS
           </span>
         </div>
         <canvas ref={energyCanvasRef} className="block h-[190px] w-full" />
@@ -631,10 +645,10 @@ export function AnalysisCharts({
       <section className="border border-hairline bg-surface">
         <div className="flex items-center justify-between border-b border-hairline px-3 py-2">
           <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-ink">
-            02 // Zamansal Titreşim Sinyali
+            Titreşim sinyali
           </h3>
           <span className="tabular-mono text-[10px] text-muted">
-            sn vs. Normalize Genlik
+            Normalize genlik
           </span>
         </div>
         <canvas ref={timeCanvasRef} className="block h-[136px] w-full" />
@@ -644,7 +658,7 @@ export function AnalysisCharts({
       <section className="border border-hairline bg-surface">
         <div className="flex items-center justify-between border-b border-hairline px-3 py-2">
           <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-ink">
-            03 // FFT Frekans Spektrumu
+            Frekans spektrumu
           </h3>
           <span className="tabular-mono text-[10px] text-muted">
             0 – {analysis.nyquistHz.toFixed(1)} Hz
@@ -663,7 +677,7 @@ export function AnalysisCharts({
         {exportState === 'done' ? (
           <>
             <Check className="h-3.5 w-3.5 text-accent" strokeWidth={2} />
-            <span>Rapor Hazırlandı</span>
+            <span>Rapor hazır</span>
           </>
         ) : native ? (
           <>
@@ -671,7 +685,7 @@ export function AnalysisCharts({
             <span>
               {exportState === 'busy'
                 ? 'Rapor Oluşturuluyor...'
-                : 'Raporu PNG Paylaş / Kaydet'}
+                : 'Raporu paylaş (PNG)'}
             </span>
           </>
         ) : (
@@ -680,7 +694,7 @@ export function AnalysisCharts({
             <span>
               {exportState === 'busy'
                 ? 'Rapor Oluşturuluyor...'
-                : 'Raporu PNG İndir'}
+                : 'Raporu indir (PNG)'}
             </span>
           </>
         )}

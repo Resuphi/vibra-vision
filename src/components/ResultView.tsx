@@ -85,7 +85,7 @@ export function ResultView({
             className="tactile-key flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-ink hover:text-accent"
           >
             <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>Yeni Tarama</span>
+            <span>Yeni ölçüm</span>
           </button>
 
           <span className="truncate font-mono text-[10px] uppercase tracking-[0.06em] text-muted">
@@ -101,12 +101,12 @@ export function ResultView({
           <div className="p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-muted">
-                Baskın Titreşim Frekansı
+                Baskın frekans
               </span>
 
               {syntheticMeta ? (
                 <span className="tabular-mono border border-accent bg-canvas px-2 py-0.5 text-[10px] font-semibold text-accent">
-                  Hedef: {syntheticMeta.targetFreqHz.toFixed(2)} Hz · Hata: %
+                  Hata %
                   {syntheticMeta.errorPercent.toFixed(2)}
                 </span>
               ) : (
@@ -264,7 +264,7 @@ export function ResultView({
                 strokeWidth={1.75}
               />
               <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-ink">
-                Yöntem Karşılaştırması (Euler vs Faz)
+                Yöntemler
               </h3>
             </div>
 
@@ -278,7 +278,7 @@ export function ResultView({
                 }}
                 className="tactile-key border border-ink bg-ink px-2.5 py-1 font-mono text-[10px] font-semibold uppercase text-white hover:bg-[#2A2A28] disabled:opacity-50"
               >
-                {isComparing ? 'Hesaplanıyor...' : 'Euler vs Faz Karşılaştır'}
+                {isComparing ? 'Hesaplanıyor...' : 'Karşılaştır'}
               </button>
             )}
           </div>
@@ -304,11 +304,7 @@ export function ResultView({
 
           {!comparison && !isComparing && (
             <div className="px-3 py-3 text-xs leading-relaxed text-muted">
-              Aynı kare dizisi üzerinde hem klasik{' '}
-              <strong className="text-ink">Eulerian</strong> hem de{' '}
-              <strong className="text-ink">Riesz Faz</strong> büyütme
-              algoritmalarını çalıştırarak baskın frekans, SNR, işlem süresi ve
-              görüntü kalitesini yan yana kıyaslayın.
+              Euler ve Faz sonuçları aynı kayıt üzerinden hesaplanır.
             </div>
           )}
 
@@ -400,7 +396,7 @@ export function ResultView({
           className="tactile-key mt-1 mb-2 flex w-full items-center justify-center gap-2 border border-accent bg-accent px-4 py-3 text-xs font-semibold uppercase tracking-[0.06em] text-white hover:bg-accent-hover"
         >
           <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
-          <span>Yeni Tarama</span>
+          <span>Yeni ölçüm</span>
         </button>
       </div>
     </div>

@@ -408,13 +408,14 @@ export function analyzeVibration(
     maxFreqHz: bpFilter.highHz,
   });
 
-  const dominantFreqHz = fft.dominantFreqHz;
-  const rpm = dominantFreqHz * 60;
   const snrDb = fft.snrDb;
 
   const hasMeaningfulEnergy =
     maxEnergy > Math.max(0.5, medianEnergy + 5 * robustSigma) && signalRms > 0.1;
   const hasVibration = snrDb > 5.0 && hasMeaningfulEnergy;
+
+  const dominantFreqHz = hasVibration ? fft.dominantFreqHz : 0;
+  const rpm = dominantFreqHz * 60;
 
   return {
     hasVibration,

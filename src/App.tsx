@@ -166,7 +166,7 @@ export function App() {
         hapticSuccess();
 
         setResultData({
-          sourceLabel: `Sentetik ${msg.targetFreq.toFixed(1)} Hz`,
+          sourceLabel: `Test · ${msg.targetFreq.toFixed(1)} Hz`,
           analysis: msg.analysis,
           originalSequence: msg.originalSequence,
           magnifiedSequence: msg.magnifiedSequence,

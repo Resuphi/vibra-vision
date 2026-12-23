@@ -154,7 +154,7 @@ export function generateSyntheticSequence(
 
   // 2. Pre-render high-contrast vibrating object sprite (boxSize x boxSize)
   // Leave a 2px margin inside the sprite so sub-pixel shifts stay cleanly inside the box.
-  const sprite = new Float32Array(boxSize * boxSize);
+  const rawSprite = new Float32Array(boxSize * boxSize);
   const margin = 2;
   const center = (boxSize - 1) / 2;
   for (let ly = 0; ly < boxSize; ly++) {
@@ -166,7 +166,7 @@ export function generateSyntheticSequence(
         ly < boxSize - margin;
 
       if (!insideMargin) {
-        sprite[ly * boxSize + lx] = 40;
+        rawSprite[ly * boxSize + lx] = 40;
         continue;
       }
 
@@ -181,7 +181,31 @@ export function generateSyntheticSequence(
       if (ring) {
         val = checker ? 35 : 225;
       }
-      sprite[ly * boxSize + lx] = val;
+      rawSprite[ly * boxSize + lx] = val;
+    }
+  }
+
+  // Apply gentle 3x3 optical PSF anti-aliasing ([1,2,1;2,4,2;1,2,1]/16) so edges mimic
+  // a real camera lens and respond linearly to ±0.5 px motion without artificial 2nd-harmonic clipping.
+  const sprite = new Float32Array(boxSize * boxSize);
+  for (let ly = 0; ly < boxSize; ly++) {
+    const ym = Math.max(0, ly - 1) * boxSize;
+    const y0 = ly * boxSize;
+    const yp = Math.min(boxSize - 1, ly + 1) * boxSize;
+    for (let lx = 0; lx < boxSize; lx++) {
+      const xm = Math.max(0, lx - 1);
+      const xp = Math.min(boxSize - 1, lx + 1);
+      sprite[y0 + lx] =
+        (rawSprite[ym + xm] +
+          2 * rawSprite[ym + lx] +
+          rawSprite[ym + xp] +
+          2 * rawSprite[y0 + xm] +
+          4 * rawSprite[y0 + lx] +
+          2 * rawSprite[y0 + xp] +
+          rawSprite[yp + xm] +
+          2 * rawSprite[yp + lx] +
+          rawSprite[yp + xp]) *
+        0.0625;
     }
   }
 

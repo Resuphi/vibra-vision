@@ -251,10 +251,10 @@ function handleAnalyzeFrames(req: AnalyzeFramesRequest): void {
 function handleRunSynthetic(req: RunSyntheticRequest): void {
   const totalStart = performance.now();
   const { id } = req;
-  const targetFreq = req.targetFreq ?? 7.0;
+  const targetFreq = Math.max(0, Math.min(30, req.targetFreq ?? 7.0));
   const alpha = req.alpha ?? 20;
   const method: MagnifyMethod = req.method ?? 'phase';
-  const amplitudePx = req.amplitudePx ?? 0.5;
+  const amplitudePx = targetFreq <= 0.05 ? 0 : (req.amplitudePx ?? 0.5);
   const stabilize = req.stabilize ?? false;
   const pyramidLevels = req.pyramidLevels ?? 4;
 
@@ -267,9 +267,15 @@ function handleRunSynthetic(req: RunSyntheticRequest): void {
 
   postProgress(id, 'Enerji Haritası & FFT', 20);
 
-  const analysis = analyzeVibration(originalSequence, { stabilize });
+  // Use the full honest blind measurement band (0.7 Hz – 28.5 Hz for 60 FPS)
+  // without leaking targetFreq into the detector.
+  const analysis = analyzeVibration(originalSequence, {
+    stabilize,
+    lowHz: 0.7,
+    highHz: 28.5,
+  });
   const errorPercent =
-    targetFreq > 0
+    targetFreq > 0.05
       ? (Math.abs(analysis.dominantFreqHz - targetFreq) / targetFreq) * 100
       : 0;
 

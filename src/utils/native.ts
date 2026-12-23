@@ -9,15 +9,15 @@ export function isNativeApp(): boolean {
 }
 
 /**
- * Match Android / iOS system status bar to the warm off-white Braun instrument bezel.
+ * Match Android / iOS system status bar to the dark Sinyal theme.
  */
 export async function initNativeChrome(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
     await StatusBar.setOverlaysWebView({ overlay: false });
-    await StatusBar.setBackgroundColor({ color: '#F6F6F3' });
-    // Style.Light displays dark icons on a light background in Capacitor StatusBar
-    await StatusBar.setStyle({ style: Style.Light });
+    await StatusBar.setBackgroundColor({ color: '#101311' });
+    // Style.Dark displays light icons on a dark background in Capacitor StatusBar
+    await StatusBar.setStyle({ style: Style.Dark });
   } catch {
     // Non-fatal on older WebViews / platforms
   }

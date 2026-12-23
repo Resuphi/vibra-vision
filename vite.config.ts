@@ -11,6 +11,8 @@ export default defineConfig(({ command }) => {
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Register SW manually in src/main.tsx ONLY for web browsers (never inside Capacitor Android APK)
+      injectRegister: false,
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'VibraVision — Optik Titreşim Ölçer',
@@ -22,8 +24,8 @@ export default defineConfig(({ command }) => {
         scope: './',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#F6F6F3',
-        theme_color: '#F6F6F3',
+        background_color: '#101311',
+        theme_color: '#101311',
         icons: [
           {
             src: 'icon.svg',
@@ -35,13 +37,13 @@ export default defineConfig(({ command }) => {
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        skipWaiting: true,
+        clientsClaim: true,
         cleanupOutdatedCaches: true,
       },
     }),
   ];
 
-  // Enable self-signed HTTPS only during local dev server (`npm run dev -- --host`)
-  // so mobile browsers permit camera access over local Wi-Fi.
   if (command === 'serve') {
     plugins.push(basicSsl());
   }

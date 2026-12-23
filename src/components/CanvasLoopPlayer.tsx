@@ -251,6 +251,8 @@ export function CanvasLoopPlayer({
         {autoBbox && (
           <button
             type="button"
+              aria-label="Hedef kutusu"
+              aria-pressed={showBox}
             onClick={() => {
               hapticTick();
               setShowBox((s) => !s);
@@ -262,7 +264,7 @@ export function CanvasLoopPlayer({
             }`}
           >
             <SquareDashed className="h-3 w-3" strokeWidth={1.75} />
-            <span>Kutu: {showBox ? 'Açık' : 'Kapalı'}</span>
+            <span>{showBox ? 'Gizle' : 'Göster'}</span>
           </button>
         )}
       </div>

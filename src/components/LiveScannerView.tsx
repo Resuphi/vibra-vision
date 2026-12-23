@@ -1,6 +1,5 @@
+import { Sinyal, Sources } from './Sinyal';
 import {
-  Activity,
-  Camera,
   CameraOff,
   Film,
   Gauge,
@@ -47,10 +46,9 @@ interface LiveScannerViewProps {
   onRunSynthetic: (targetFreqHz: number) => void;
 }
 
-type ActiveTab = 'camera' | 'gallery';
+export type ActiveTab = 'camera' | 'gallery' | 'demo';
 type CameraStatus = 'initializing' | 'ready' | 'denied' | 'unavailable';
 
-const SYNTHETIC_PRESETS = [5.0, 7.0, 12.5, 18.0] as const;
 const ALPHA_OPTIONS: readonly (10 | 20 | 30)[] = [10, 20, 30];
 
 const REFERENCE_BANDS = [
@@ -77,7 +75,8 @@ export function LiveScannerView({
   onRadarAnalyze,
   onRunSynthetic,
 }: LiveScannerViewProps) {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('camera');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('demo');
+  const [frequency, setFrequency] = useState(12.5);
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('initializing');
   const [cameraErrorDetail, setCameraErrorDetail] = useState<string>('');
   const [cameraRetryKey, setCameraRetryKey] = useState(0);
@@ -202,12 +201,12 @@ export function LiveScannerView({
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
           setCameraStatus('denied');
           setCameraErrorDetail(
-            'Kamera erişim izni reddedildi. İzin vererek tekrar deneyebilir veya Galeri & Demo sekmesini kullanabilirsiniz.'
+            'Tarayıcı ayarlarından kamera erişimine izin verin.'
           );
         } else {
           setCameraStatus('unavailable');
           setCameraErrorDetail(
-            'Uygun bir kamera cihazı bulunamadı veya kamera başka bir uygulama tarafından kullanılıyor.'
+            'Kamera bulunamadı veya başka bir uygulamada açık.'
           );
         }
       });
@@ -478,6 +477,13 @@ export function LiveScannerView({
     }
   };
 
+  const selectSource = (tab: ActiveTab) => {
+    setLocalError(null);
+    onClearError();
+    setActiveTab(tab);
+    window.scrollTo({ top: 0 });
+  };
+
   const nyquistHz = liveFps / 2;
   const activeError = localError || errorMessage;
   const controlsDisabled = isProcessing || extractingVideo;
@@ -495,77 +501,11 @@ export function LiveScannerView({
 
   return (
     <div className="panel-enter flex flex-1 flex-col bg-canvas text-ink">
-      {/* Top Technical Instrument Header */}
-      <header className="safe-top border-b border-hairline bg-surface">
-        <div className="flex items-center justify-between gap-2 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className={`inline-block h-2 w-2 shrink-0 bg-accent ${
-                isRecording || isProcessing || continuousLoop ? 'led-active' : ''
-              }`}
-              aria-hidden="true"
-            />
-            <h1 className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-ink">
-              VIBRA // OPTİK TİTREŞİM ÖLÇER
-            </h1>
-          </div>
-
-          <span className="shrink-0 border border-hairline bg-canvas px-2 py-0.5 font-mono text-[9px] font-medium uppercase tracking-[0.06em] text-muted">
-            ÇEVRİMDIŞI · CİHAZ İÇİ
-          </span>
-        </div>
-      </header>
-
-      {/* Minimal Segmented Tab Bar */}
-      <nav
-        aria-label="Kaynak seçimi"
-        className="grid grid-cols-2 border-b border-hairline bg-surface"
-      >
-        <button
-          type="button"
-          onClick={() => {
-            if (activeTab !== 'camera') hapticTick();
-            setLocalError(null);
-            onClearError();
-            setActiveTab('camera');
-          }}
-          disabled={controlsDisabled}
-          className={`tactile-key relative flex items-center justify-center gap-2 border-r border-hairline px-3 py-2.5 text-xs font-medium ${
-            activeTab === 'camera'
-              ? 'bg-surface text-ink'
-              : 'bg-canvas text-muted hover:text-ink'
-          } disabled:opacity-50`}
-        >
-          <Camera className="h-3.5 w-3.5" strokeWidth={1.75} />
-          <span>Canlı Kamera</span>
-          {activeTab === 'camera' && (
-            <span className="absolute inset-x-0 bottom-0 h-[2px] bg-accent" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            if (activeTab !== 'gallery') hapticTick();
-            setLocalError(null);
-            onClearError();
-            setActiveTab('gallery');
-          }}
-          disabled={controlsDisabled}
-          className={`tactile-key relative flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium ${
-            activeTab === 'gallery'
-              ? 'bg-surface text-ink'
-              : 'bg-canvas text-muted hover:text-ink'
-          } disabled:opacity-50`}
-        >
-          <Film className="h-3.5 w-3.5" strokeWidth={1.75} />
-          <span>Galeri &amp; Demo</span>
-          {activeTab === 'gallery' && (
-            <span className="absolute inset-x-0 bottom-0 h-[2px] bg-accent" />
-          )}
-        </button>
-      </nav>
-
+      {activeTab !== 'demo' && (
+        <fieldset disabled={controlsDisabled} className="source-bar safe-top">
+          <Sources active={activeTab} open={selectSource} />
+        </fieldset>
+      )}
       {/* Active Worker 3-Stage Pipeline Strip */}
       {isProcessing && workerProgress && (
         <div className="border-b border-hairline bg-surface px-4 py-3">
@@ -632,6 +572,22 @@ export function LiveScannerView({
         </div>
       )}
 
+      {activeTab === 'demo' && (
+        <fieldset className="demo" disabled={controlsDisabled}>
+          <Sinyal
+            value={frequency}
+            choose={setFrequency}
+            settings={settings}
+            change={onSettingsChange}
+            open={selectSource}
+            run={(freq) => {
+              hapticShutter();
+              onClearError();
+              onRunSynthetic(freq);
+            }}
+          />
+        </fieldset>
+      )}
       {/* TAB 1: CANLI KAMERA */}
       {activeTab === 'camera' && (
         <div className="flex flex-1 flex-col">
@@ -674,7 +630,7 @@ export function LiveScannerView({
                       }}
                       className="tactile-key border border-accent bg-accent px-3.5 py-2 text-xs font-medium text-white hover:bg-accent-hover"
                     >
-                      Galeri &amp; Demo Sekmesine Geç
+                      Galeriyi aç
                     </button>
                     <button
                       type="button"
@@ -808,7 +764,7 @@ export function LiveScannerView({
                     <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-canvas">
                       <span className="led-active inline-block h-2 w-2 bg-accent" />
                       <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
-                        Optik Sensör Başlatılıyor...
+                        Kamera açılıyor…
                       </span>
                     </div>
                   )}
@@ -877,7 +833,7 @@ export function LiveScannerView({
                     cy="50"
                     r={ringRadius}
                     fill="none"
-                    stroke="#E2E2DC"
+                    stroke="var(--color-hairline)"
                     strokeWidth="2"
                   />
                   <circle
@@ -885,7 +841,7 @@ export function LiveScannerView({
                     cy="50"
                     r={ringRadius}
                     fill="none"
-                    stroke="#E84C22"
+                    stroke="var(--color-accent)"
                     strokeWidth="2.5"
                     strokeDasharray={ringCircumference}
                     strokeDashoffset={ringOffset}
@@ -901,7 +857,7 @@ export function LiveScannerView({
                   }`}
                 >
                   <span className="text-[12px] font-semibold tracking-tight">
-                    {isRecording && !continuousLoop ? 'Durdur' : 'Tara'}
+                    {isRecording && !continuousLoop ? 'İptal' : 'Tara'}
                   </span>
                   <span className="tabular-mono mt-0.5 text-[10px] opacity-90">
                     {isRecording && !continuousLoop
@@ -927,7 +883,7 @@ export function LiveScannerView({
                 >
                   <span className="flex items-center gap-1 font-mono text-[9px] font-medium uppercase tracking-[0.06em] text-muted">
                     <Repeat className="h-3 w-3" strokeWidth={1.75} />
-                    <span>Sürekli Döngü</span>
+                    <span>Sürekli tarama</span>
                   </span>
                   <span
                     className={`relative inline-flex h-6 w-12 items-center border transition-colors ${
@@ -959,7 +915,7 @@ export function LiveScannerView({
                     />
                   </span>
                   <span className="font-mono text-[9px] uppercase text-muted">
-                    {continuousLoop ? 'Radar Açık' : 'Kapalı'}
+                    {continuousLoop ? 'Açık' : 'Kapalı'}
                   </span>
                 </button>
               </div>
@@ -975,7 +931,7 @@ export function LiveScannerView({
         </div>
       )}
 
-      {/* TAB 2: GALERİ & DEMO */}
+      {/* TAB 2: GALERİ */}
       {activeTab === 'gallery' && (
         <div className="safe-bottom flex flex-1 flex-col gap-3.5 bg-canvas px-4 py-4">
           {/* 60 FPS Video Upload Panel */}
@@ -984,7 +940,7 @@ export function LiveScannerView({
               <div className="flex items-center gap-2">
                 <Upload className="h-4 w-4 text-accent" strokeWidth={1.75} />
                 <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.06em] text-ink">
-                  Telefondan 60 FPS Video Yükle
+                  Video
                 </h2>
               </div>
               <span className="tabular-mono border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] text-muted">
@@ -993,9 +949,7 @@ export function LiveScannerView({
             </div>
 
             <p className="mb-3.5 text-xs leading-relaxed text-muted">
-              Canlı tarayıcı kamerası 30 FPS ile sınırlıysa, telefonun kendi
-              kamerasıyla çektiğiniz 60 FPS videoyu buradan analiz ederek 30
-              Hz&apos;e kadar ölçüm yapabilirsiniz.
+              60 FPS videoda üst sınır 30 Hz, 30 FPS videoda 15 Hz.
             </p>
 
             <input
@@ -1019,7 +973,7 @@ export function LiveScannerView({
               <span>
                 {extractingVideo
                   ? 'Video Kareleri Çıkarılıyor...'
-                  : 'MP4 / MOV Video Seç'}
+                  : 'Video seç'}
               </span>
             </button>
 
@@ -1050,61 +1004,12 @@ export function LiveScannerView({
             disabled={controlsDisabled}
           />
 
-          {/* Zero-Risk Synthetic Verification Section */}
-          <section className="border border-hairline bg-surface p-4">
-            <div className="mb-2 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Activity className="h-4 w-4 text-accent" strokeWidth={1.75} />
-                <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.06em] text-ink">
-                  Sentetik Doğrulama (60 FPS · 0.5 px)
-                </h2>
-              </div>
-              <span className="font-mono text-[9px] uppercase text-muted">
-                Kalibrasyon
-              </span>
-            </div>
-
-            <p className="mb-3 text-xs leading-relaxed text-muted">
-              Bilinen frekansta alt-piksel titreşim içeren sentetik görüntü
-              üretir, DSP motorunun doğruluk hatasını anında test eder.
-            </p>
-
-            <div className="grid grid-cols-2 gap-2">
-              {SYNTHETIC_PRESETS.map((freq) => (
-                <button
-                  key={freq}
-                  type="button"
-                  disabled={controlsDisabled}
-                  onClick={() => {
-                    hapticShutter();
-                    setLocalError(null);
-                    onClearError();
-                    onRunSynthetic(freq);
-                  }}
-                  className="tactile-key group flex flex-col items-start border border-hairline bg-canvas px-3 py-2.5 text-left hover:border-accent hover:bg-surface disabled:opacity-50"
-                >
-                  <div className="flex w-full items-baseline justify-between">
-                    <span className="tabular-mono text-base font-bold text-ink group-hover:text-accent">
-                      {freq.toFixed(1)} Hz
-                    </span>
-                    <span className="font-mono text-[9px] uppercase text-accent">
-                      Test →
-                    </span>
-                  </div>
-                  <span className="tabular-mono mt-0.5 text-[10px] text-muted">
-                    {Math.round(freq * 60)} RPM · 180 kare
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-
           {/* Compact Swiss Reference Band Card */}
           <section className="border border-hairline bg-surface px-4 py-3">
             <div className="mb-2 flex items-center gap-1.5">
               <Gauge className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
               <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-muted">
-                Tipik Mekanik Referans Aralıkları
+                Referans aralıkları
               </span>
             </div>
             <div className="grid grid-cols-3 divide-x divide-hairline border border-hairline bg-canvas text-center">
@@ -1142,7 +1047,7 @@ function SettingsStrip({ settings, onChange, disabled }: SettingsStripProps) {
             strokeWidth={1.75}
           />
           <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-muted">
-            DSP Parametreleri
+            Ölçüm ayarları
           </span>
         </div>
         <span className="tabular-mono font-mono text-[9px] text-muted">
